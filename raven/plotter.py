@@ -92,7 +92,7 @@ def animate(results:dict, **kwargs) -> None:
 class TrajectoryPlotter:
     """Draws trajectory and holds parameter state."""
 
-    def __init__(self, results:dict):
+    def __init__(self, results:dict, **defaults):
         self.params = {'progress':1.0, 'thickness':2e4} # plot parameters, adjustable
         self.runtime = results['runtime']
         self.bodies = results['bodies']
@@ -141,10 +141,10 @@ class TrajectoryPlotter:
 
 
 
-def plot_trajectories(results:dict, **kwargs) -> None:
+def plot_trajectories(results:dict, **defaults) -> None:
     """Plots trajectories with dynamic line thickness and progress slider."""
 
-    scrubber = TrajectoryPlotter(results)
+    scrubber = TrajectoryPlotter(results, **defaults)
 
     pv.set_plot_theme('dark')
     pl = pv.Plotter()

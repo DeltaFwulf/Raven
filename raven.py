@@ -25,10 +25,10 @@ def main(name:str) -> int:
         return 2
 
     print("Simulation complete, plotting...")
-    plot_fn = getattr(plotter, runtime['plotter']['name'], plotter.scrub_trajectory)
+    plot_fn = getattr(plotter, runtime['plotter']['name'], plotter.plot_trajectories)
     plot_args = {} if not runtime['plotter'].get('args') else runtime['plotter']['args']
     plot_fn(results, **plot_args)
     return 0
 
 
-main("free_return")
+main("rotation_test")
