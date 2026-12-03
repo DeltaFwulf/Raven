@@ -85,7 +85,7 @@ def nhamilton(qa:np.ndarray, qb:np.ndarray, invert:bool=False) -> np.ndarray:
     return np.r_[qa[:, 0]*qb[:, 0] - ndot, qa[:, 0]*k_inv*qb[:, 1:] + qa[:, 1:]*qb[:, 0] + np.cross(qa[:, 1:], k_inv*qb[:, 1:], axis=1)]
 
 
-def ntransform(vecs:np.ndarray, q:np.ndarray, origin:np.ndarray, invert:bool=False) -> np.ndarray:
+def ntransform(vecs:np.ndarray, q:np.ndarray=np.array([[1, 0, 0, 0]]), origin:np.ndarray=np.zeros((1, 3)), invert:bool=False) -> np.ndarray:
     """Applies frame transformation, row-wise to a set of vectors.
 
     Given a vector in some reference frame, and that frame's rotation and origin within
@@ -97,7 +97,11 @@ def ntransform(vecs:np.ndarray, q:np.ndarray, origin:np.ndarray, invert:bool=Fal
 
     if np.ndim(vecs) == 1:
         vecs = vecs.reshape(-1, 3)
+       
+    if np.ndim(q) == 1:
         q = q.reshape(-1, 4)
+
+    if np.ndim(origin) == 1:
         origin = origin.reshape(-1, 3)
 
     if invert:
@@ -157,3 +161,12 @@ def relative_quaternion(a:np.ndarray, b:np.ndarray) -> np.ndarray:
     axis = cross(a, b)
 
     return np.r_[np.cos(ang / 2), np.sin(ang / 2)*axis]
+
+
+def quaternion2axis_angle(q:np.ndarray) -> tuple[np.ndarray, float]:
+    """Given an attitude quaternion, returns the equivalent rotation axis and angle."""
+
+    ang = 2*np.acos(q[0])
+    axis = np.array(q[1:])
+
+    return axis / np.linalg.norm(axis), ang
