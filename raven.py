@@ -31,4 +31,4 @@ def main(name:str) -> int:
     return 0
 
 
-main("rotation_test")
+main("example_input")

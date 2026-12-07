@@ -7,6 +7,22 @@ import yaml
 from .orbit import elements2state
 from .vectors import coords2cartesian, cross, ntransform, hamilton
 from . import atmosphere
+from .rocket import Rocket
+
+# TODO: build a Rocket from inputs
+
+
+# TODO: split out processes:
+# - get state vector
+# - build a planet
+# - build a rigid body
+# - build a rocket
+
+# Maybe it would be good to store them under different fields, like
+# - planets, rigidbodies, and rockets
+
+# The state vector could be expanded just to have all information, so I don't
+# have to think about which array to store something (already kind inconsistent)
 
 def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
     """Parses an input file and initialises simulation bodies."""
@@ -53,8 +69,6 @@ def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
                 else:
                     q_parent = p_body['q_pci']
 
-            body = {}
-
             xb = np.zeros(3, float)
             vb = np.zeros(3, float)
 
@@ -79,6 +93,8 @@ def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
 
             state[0:3] = ntransform(xb, q_parent, x_parent)
             state[3:6] = ntransform(vb, q_parent, v_parent)
+
+            body = {}
 
             if b['type'] == 0:
                 b.update(planets[b['planet']])
@@ -105,6 +121,10 @@ def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
 
             # perturbation array
             body.update({'perturbations':np.r_[np.zeros(6), b['I'], 0]})
+
+            if body['type'] == 2:
+                body = Rocket(body)
+
             bodies.update({k:body})
             loaded.append(k)
 

@@ -13,6 +13,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from raven.vectors import ntransform
 
+# TODO: move inspect_mesh() into dev
+
 
 class Mesh(stl.mesh.Mesh):
     """Inherits numpy-stl mesh, but also stores polydata fields.
@@ -290,4 +292,4 @@ def inspect_mesh(mesh:Mesh, plot_normals:bool=False) -> None:
 #                    density=1.0,
 #                    res=10))
 
-inspect_mesh(Mesh.load_file(path='/home/delta-v/Desktop/firecrest_thrust_chamber.stl'))
+# inspect_mesh(Mesh.load_file(path='/home/delta-v/Desktop/firecrest_thrust_chamber.stl'))

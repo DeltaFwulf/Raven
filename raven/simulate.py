@@ -3,6 +3,7 @@
 import numpy as np
 
 from .motion import rk45
+from .rocket import Rocket
 
 def progress_bar(size:int, progress:float) -> str:
     """Draws a progress bar showing percentage complete with a filling bar."""
@@ -21,13 +22,19 @@ def simulate(runtime:dict, bodies:dict) -> dict | None:
     perturbs = np.zeros((len(bodies)*perturbs_offset), float)
     properties = []
     for n,b in enumerate(bodies.values()):
-        system_state[n*state_offset:(n + 1)*state_offset] = b.get('state')
-        perturbs[n*perturbs_offset:(n + 1)*perturbs_offset] = b.get('perturbations')
-        properties.append(b.get('properties'))
+
+        if isinstance(b, Rocket):
+            state, pert, prop = b.get_state(), b.get_perts(), {}
+        else:
+            state, pert, prop = b.get('state'), b.get('perturbations'), b.get('properties')
+
+        system_state[n*state_offset:(n + 1)*state_offset] = state
+        perturbs[n*perturbs_offset:(n + 1)*perturbs_offset] = pert
+        properties.append(prop)
 
     h = runtime['dt']
     h_max = np.inf if not runtime.get('hmax') else runtime['hmax']
-    t = [0.0,]
+    t = [0.0,] # XXX: could preallocate memory with ndarray then cut down array at the end?
 
     while t[-1] < runtime['tf']:
         print(progress_bar(20, t[-1] / runtime['tf']) + f" (h = {h:0.1f} s)     ", end='\r', flush=True)
@@ -47,9 +54,17 @@ def simulate(runtime:dict, bodies:dict) -> dict | None:
             print("state contains NaN")
             return None
 
+        # XXX: might be worth converting Rocket to dict, making functions for manipulating?
         for n, b in enumerate(bodies.values()):
             body_state = system_state[n*state_offset:(n + 1)*state_offset]
-            b['state'] = np.vstack((b['state'], body_state))
+
+            if isinstance(b, Rocket):
+                b.update_state(body_state)
+                b.update_modules()
+                b.update_perts()
+
+            else:
+                b['state'] = np.vstack((b['state'], body_state))
 
     print("")
 
