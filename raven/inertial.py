@@ -3,7 +3,7 @@
 from copy import copy
 import numpy as np
 
-from .vectors import ntransform
+from .vectors import transform, ntransform
 
 
 def map_inertia_tensor(moi:np.ndarray, m:float, com:np.ndarray, origin:np.ndarray, q:np.ndarray|None=None, **kwargs) -> np.ndarray:
@@ -17,7 +17,7 @@ def map_inertia_tensor(moi:np.ndarray, m:float, com:np.ndarray, origin:np.ndarra
     Off-centroid effects are calculated via a generalised form
     of the parallel axis theorem: https://doi.org/10.1119/1.4994835"""
 
-    ref = copy(com) if not kwargs.get('ref') else kwargs['ref'] # I's original origin
+    ref = copy(com) if kwargs.get('ref') is None else kwargs['ref'] # I's original origin
     r = origin - ref # vector from initial ref to new ref
     c = com - ref # vector from initial reference to com
 
@@ -25,8 +25,8 @@ def map_inertia_tensor(moi:np.ndarray, m:float, com:np.ndarray, origin:np.ndarra
     if q is not None:
         rotmat = np.tensordot(ntransform(np.eye(3), q, origin), np.eye(3), axes=[1, 0])
         moi = rotmat @ (moi @ rotmat.T)
-        r = ntransform(r, q, invert=True)
-        c = ntransform(c, q, invert=True)
+        r = transform(r, q, invert=True)
+        c = transform(c, q, invert=True)
 
     if np.any(r != np.zeros(3, float)):
 

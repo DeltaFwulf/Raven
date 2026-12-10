@@ -8,7 +8,6 @@ from raven.simulate import simulate
 from raven import plotter
 
 
-
 def main(name:str) -> int:
     """Runs a simulation and plots results."""
 
@@ -31,4 +30,4 @@ def main(name:str) -> int:
     return 0
 
 
-main("example_input")
+main("rotation_test")

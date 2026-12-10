@@ -4,11 +4,11 @@ from math import pi
 import unittest
 import numpy as np
 
-# import sys
-# import os
-# sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+import sys
+import os
+sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
-from raven.vectors import cartesian2coords, coords2cartesian, ntransform
+from raven.vectors import cartesian2coords, coords2cartesian, transform, ntransform, hamilton, nhamilton
 
 
 class TestCoordinateTransforms(unittest.TestCase):
@@ -91,6 +91,26 @@ class TestCoordinateTransforms(unittest.TestCase):
             coords2cartesian(lat=0.0, lon=0.0, r=-1.0)
 
 
+class TestTransform(unittest.TestCase):
+    """Tests the transform() function."""
+
+    def test_normal(self):
+        """Rotates a vector 90 degrees, then translates +1(x)"""
+
+        vec = np.array([1, 0, 0])
+        q = np.array([0.707106781186547524, 0.0, 0.707106781186547524, 0.0])
+        t = np.array([1, 0, 0])
+        np.testing.assert_allclose(transform(vec, q, t), np.array([1, 0, -1]), atol=1e-12)
+
+    def test_invert(self):
+        """Same as before, but in reverse"""
+
+        vec = np.array([1, 0, -1])
+        q = np.array([0.707106781186547524, 0.0, 0.707106781186547524, 0.0])
+        t = np.array([1, 0, 0])
+        np.testing.assert_allclose(transform(vec, q, t, invert=True), np.array([1, 0, 0]), atol=1e-12)
+
+
 class TestNTransform(unittest.TestCase):
     """Test the ntransform function."""
 
@@ -116,14 +136,39 @@ class TestNTransform(unittest.TestCase):
 
 
     def test_single(self):
-        """Should successfully transform a 1d array."""
+        """Should successfully transform a 1d array, returning (1x3) array."""
 
         vec = np.array([1, 0, 0])
         q = np.array([0.707106781186547524, 0.0, 0.0, 0.707106781186547524])
         origin = np.zeros(3)
-        expected = np.array([0, 1, 0])
+        expected = np.array([[0, 1, 0]])
 
-        np.testing.assert_allclose(ntransform(vec, q, origin)[0], expected, atol=1e-12)
+        np.testing.assert_allclose(ntransform(vec, q, origin), expected, atol=1e-12)
+
+
+class TestHamilton(unittest.TestCase):
+    """Tests for the hamilton() function"""
+
+    # NOTE: looks slow in testing due to pre-compilation
+    def test_multiply(self):
+        """Multiplying two 45 deg quaternions should equate to a 90 deg quaternion."""
+
+        p = np.array([0.923879532511286756, 0.0, 0.382683432365089772, 0.0])
+        q = np.array([0.923879532511286756, 0.0, 0.382683432365089772, 0.0])
+        expected = np.array([0.707106781186547524, 0.0, 0.707106781186547524, 0.0])
+        np.testing.assert_allclose(hamilton(p, q), expected, atol=1e-12)
+
+
+class TestNHamilton(unittest.TestCase):
+    """Tests for the nhamilton() function."""
+
+    def test_n(self):
+        """Should return an nx4 array of quaternions."""
+
+        p = np.array([[1, 0, 0, 0],[0.923879532511286756, 0, 0.382683432365089772, 0]])
+        q = np.array([[0.923879532511286756, 0, 0.382683432365089772, 0],[0.923879532511286756, 0, 0.382683432365089772, 0]])
+        expected = ([[0.923879532511286756, 0, 0.382683432365089772, 0],[0.707106781186547524, 0.0, 0.707106781186547524, 0.0]])
+        np.testing.assert_allclose(nhamilton(p, q), expected, atol=1e-12)
 
 
 if __name__ == '__main__':

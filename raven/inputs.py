@@ -1,28 +1,16 @@
 """Functions for initialising simulation data."""
 
 from os.path import join
+from copy import copy
 import numpy as np
+from numpy.linalg import norm
 import yaml
 
 from .orbit import elements2state
-from .vectors import coords2cartesian, cross, ntransform, hamilton
-from . import atmosphere
-from .rocket import Rocket
+from .vectors import coords2cartesian, cross, transform, ntransform, hamilton
+from .bodies import Rocket, Planet, RigidBody
+from .solvers import State
 
-# TODO: build a Rocket from inputs
-
-
-# TODO: split out processes:
-# - get state vector
-# - build a planet
-# - build a rigid body
-# - build a rocket
-
-# Maybe it would be good to store them under different fields, like
-# - planets, rigidbodies, and rockets
-
-# The state vector could be expanded just to have all information, so I don't
-# have to think about which array to store something (already kind inconsistent)
 
 def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
     """Parses an input file and initialises simulation bodies."""
@@ -37,17 +25,17 @@ def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
         print(f"Could not set {runtime['root_frame']} as root frame.")
         return None
 
-    b_def = data.get('bodies') # should preserve order, as newer than python 3.7
+    to_load = data.get('bodies') # should preserve order, as newer than python 3.7
     with open(join('raven', 'planets.yaml'), 'r', encoding='utf-8') as f:
         planets = yaml.load(f, Loader=yaml.SafeLoader)
 
     bodies = {}
-    while len(b_def) > 0: # initialise a body, store in bodies, then delete its term in b_def
+    while len(to_load) > 0: # initialise a body, store in bodies, then delete its term in b_def
         loaded = []
-        for k, b in b_def.items():
+        for k, b in to_load.items():
 
             parent = b.get('parent').split('/')
-            if parent[0].lower() != 'universal' and parent[0].lower() not in b_def.keys():
+            if parent[0].lower() != 'universal' and parent[0].lower() not in to_load.keys():
                 print(f"Body {k} is orphaned (no body named {parent[0]}).")
                 return None
 
@@ -55,80 +43,107 @@ def parse_inputs(input_path:str) -> tuple[dict, dict] | None:
             if parent[0].lower() != 'universal' and bodies.get(parent[0]) is None:
                 continue
 
-            x_parent = np.zeros(3, float)
-            v_parent = np.zeros(3, float)
-            q_parent = np.array([1.0, 0.0, 0.0, 0.0], float)
-
-            if parent[0].lower() != 'universal':
-                p_body = bodies[parent[0]]
-                x_parent = p_body['state'][0:3]
-                v_parent = p_body['state'][3:6]
-
-                if parent[1] == 'fixed' and not b.get('orbit') or b.get('coords'):
-                    q_parent = p_body['state'][6:10]
-                else:
-                    q_parent = p_body['q_pci']
-
-            xb = np.zeros(3, float)
-            vb = np.zeros(3, float)
-
-            state = np.zeros(14, float)
-            if b.get('rv'):
-                xb = np.array(b['rv'][0:3])
-                vb = np.array(b['rv'][3:6])
-
-            elif b.get('orbit'):
-                xb, vb = elements2state(b['orbit'], p_body['m']*6.67408e-11)
-
-            elif b.get('coords'): # body is fixed w.r.t. the fixed frame
-                xb = coords2cartesian(np.rad2deg(b['coords'][0]),
-                                                 np.rad2deg(b['coords'][1]),
-                                                 p_body['r'] + b['coords'][2])
-
-                # get local components from NEU vector
-                x_unit = xb / np.linalg.norm(xb)
-                e = cross(np.array([0, 0, 1]), x_unit)
-                n = cross(x_unit, e)
-                vb = cross(p_body['state'][10:13], xb) + n*b['coords'][3] + e*b['coords'][4] + x_unit*b['coords'][5]
-
-            state[0:3] = ntransform(xb, q_parent, x_parent)
-            state[3:6] = ntransform(vb, q_parent, v_parent)
-
-            body = {}
-
-            if b['type'] == 0:
-                b.update(planets[b['planet']])
-                body.update({'r':b['r'], 'colour':b['colour'], 'm':b['m']})
-                body.update({'q_pci':hamilton(q_parent, np.array(b['q_pci']))})
-                state[6:10] = hamilton(body['q_pci'], np.array(b['q']))
+            state = np.zeros(State.length)
+            if parent[0].lower() == 'universal':
+                state[:13] = np.array(b['rv'])
 
             else:
-                state[6:10] = hamilton(q_parent, np.array(b['q']))
+                p_body = bodies[parent[0]]
+                if 'rv' in b and parent[1] == 'fixed':
+                    state[:13] = state_from_rv(np.array(b['rv']), p_body.state)
 
-            state[10:13] = b['omega']
-            state[13] = b['m']
-            body.update({'state':state})
+                elif 'rv' in b and parent[1] == 'inertial':
+                    state[:13] = state_from_rv(np.array(b['rv']), p_body.state, q_pci=p_body.q_pci)
 
-            # properties dict
-            props = {'type':b['type']}
-            if props['type'] == 0:
-                atmo_model = getattr(atmosphere, b['atmosphere'], None)
-                props.update({'r':b['r'], 'atmosphere':atmo_model})
-            elif props['type'] == 1:
-                props.update({'cda':b.get('cda')}) # NOTE: this is sometimes None
+                elif 'orbit' in b:
+                    state[:13] = state_from_orbit(np.array(b['orbit']),
+                                                           p_body.state[State.M],
+                                                           p_body.state[State.X],
+                                                           p_body.q_pci)
 
-            body.update({'properties':props})
+                elif 'coords' in b:
+                    state[:13] = state_from_coords(np.array(b['coords']),
+                                                p_body.r,
+                                                p_body.state)
 
-            # perturbation array
-            body.update({'perturbations':np.r_[np.zeros(6), b['I'], 0]})
+                else:
+                    raise ValueError(f"Could not initialise {k} with parent {b['parent']}")
 
-            if body['type'] == 2:
-                body = Rocket(body)
+            if b['type'] == 0:
+                pl = planets[b['planet']]
+                state[State.M] = pl['m']
+                state[State.I] = pl['I']
+                body = Planet(state,
+                              np.array(pl['q_pci']),
+                              pl['r'],
+                              pl['atmosphere'],
+                              pl['colour'])
+            elif b['type'] == 1:
+                body = RigidBody(state, b['meshes'], colour=b.get('colour'))
+            elif b['type'] == 2:
+                body = Rocket(state, b) # TODO: define input arguments
+            else:
+                raise ValueError("Invalid body type value.")
 
             bodies.update({k:body})
             loaded.append(k)
 
         for l in loaded:
-            b_def.pop(l)
+            to_load.pop(l)
 
     return runtime, bodies
+
+
+def state_from_rv(vec:np.ndarray, state_p, **kwargs) -> np.ndarray:
+    """Returns universal position vector from rv in parent frame."""
+
+    # if parent is planet, and frame is fixed, use q_pci for rotation
+    q = kwargs['q_pci'] if 'q_pci' in kwargs else state_p[6:10]
+    pos = copy(vec)
+
+    pos[State.X] = ntransform(vec[State.X], q=q, origin=state_p[State.X])
+    v_rot = cross(state_p[State.W], pos[State.X]) if 'q_pci' in kwargs else np.zeros(3)
+    pos[State.V] = ntransform(vec[State.V], q=q) + v_rot
+    pos[State.Q] = hamilton(q, vec[State.Q])
+
+    return pos
+
+
+def state_from_orbit(vec:np.ndarray, mp:float, xp:np.ndarray, q_pci:np.ndarray) -> np.ndarray:
+    """Returns standard position vector from orbital elements and orientation."""
+
+    x, v = elements2state(vec[:6], 6.67408e-11*mp)
+    xu = transform(x, q=q_pci, origin=xp)
+    vu = transform(v, q=q_pci)
+    qu = hamilton(q_pci, vec[6:10])
+
+    return np.r_[xu, vu, qu, vec[10:13]]
+
+
+def state_from_coords(coords:np.ndarray, r_p:float, state_p:np.ndarray) -> np.ndarray:
+    """Given lat, lon, alt, v_neu, pitch, heading, roll, omega, get state_vec.
+    
+    - coords = [lat, lon, alt, v_neu, pitch, heading, roll, omega]
+    - r_p = parent radius (must be planet)
+    - state_p = parent body's state vector (universal frame)"""
+
+    # this is in planet fixed frame
+    x = coords2cartesian(np.deg2rad(coords[0]), np.deg2rad(coords[1]), r_p + coords[2])
+
+    # basis vectors
+    u = x / norm(x)
+    e = cross(np.array([0, 0, 1]), u)
+    n = cross(u, e)
+    vf = coords[3]*n + coords[4]*e + coords[5]*u
+    xu = ntransform(vecs=x, q=state_p[6:10], origin=state_p[0:3])
+    vu = ntransform(vecs=vf, q=state_p[6:10]) +\
+         cross(state_p[10:13], xu - state_p[0:3]) +\
+         state_p[3:6]
+
+    angs = np.deg2rad(0.5*coords[6:9])
+    q_pitch = np.r_[np.cos(angs[0]), np.sin(angs[0])*np.array([0, 1, 0])]
+    q_yaw = np.r_[np.cos(angs[1]), np.sin(angs[1])*np.array([0, 0, 1])]
+    q_roll = np.r_[np.cos(angs[2]), np.sin(angs[2])*np.array([1, 0, 0])]
+    qu = hamilton(q_pitch, hamilton(q_yaw, hamilton(q_roll, state_p[6:10])))
+
+    return np.r_[xu, vu, qu, coords[10:13]]

@@ -1,19 +1,13 @@
 """Contains functions for creating primitives."""
 
-from time import time
 from math import pi
 from copy import copy
 import numpy as np
+from numpy.linalg import norm
 import stl
 import pyvista as pv
 
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from raven.vectors import ntransform
-
-# TODO: move inspect_mesh() into dev
+from .vectors import ntransform
 
 
 class Mesh(stl.mesh.Mesh):
@@ -35,8 +29,6 @@ class Mesh(stl.mesh.Mesh):
     def __init__(self, data:np.ndarray=np.zeros(1), calculate_normals:bool=True, **kwargs):
         """Create a mesh from points and triangles."""
 
-        tstart = time()
-
         self.pts = kwargs.get('pts')
         self.tris = kwargs.get('tris')
 
@@ -54,8 +46,6 @@ class Mesh(stl.mesh.Mesh):
             self.faces = np.zeros(0, int)
             for tri in self.tris:
                 self.faces = np.hstack((self.faces, np.r_[3, tri]))
-
-        print(f"Mesh created in {time() - tstart} seconds.")
 
 
     @classmethod
@@ -79,24 +69,22 @@ class Mesh(stl.mesh.Mesh):
                                                 np.flatnonzero((self.pts[:,0] == t[2,0]) & (self.pts[:,1] == t[2,1]) & (self.pts[:,2] == t[2,2]))]
 
 
-    def rotate(self, q:np.ndarray, origin:np.ndarray=np.zeros(3)) -> None:
-        """Rotate the mesh by an axis and angle."""
+    def move(self, q:np.ndarray=np.array([1, 0, 0, 0]), origin:np.ndarray=np.zeros(3), translation:np.ndarray=np.zeros(3)) -> None:
+        """Moves the mesh, given some rotation and translation.
 
-        ang = 2*np.acos(q[0])
-        axis = q[1:] / np.linalg.norm(q[1:])
+        - q is the attitude rotation
+        - origin is the origin of the rotation (parent frame)
+        - translation is the translation vector (parent frame)"""
 
-        super().rotate(axis=axis, theta=-ang, point=origin)
-        self.pts = ntransform(self.pts, q, origin)
-
-
-    def translate(self, translation:np.ndarray) -> None:
-        """Translate the mesh."""
-
+        # rotate the points, rotate the polydata
+        ang = -2*np.arccos(q[0])
+        axis = np.array([1, 0, 0]) if np.all(q[1:] == 0) else (q[1:] / norm(q[1:]))
+        super().rotate(axis=axis, theta=ang, point=origin)
         super().translate(translation)
-        self.pts = ntransform(self.pts, origin=translation)
+        self.pts = ntransform(self.pts, q, origin=translation) # XXX: how to specify centre of rotation?
 
 
-def conic(r_outer_root:float, r_outer_end:float, r_inner_root:float, r_inner_end:float, length:float, density:float, ang_deg:float=360.0, res:int=4) -> Mesh:
+def conic(r_outer_root:float, r_outer_end:float, r_inner_root:float, r_inner_end:float, length:float, ang_deg:float=360.0, res:int=4) -> Mesh:
     """Returns a Conic primitive."""
 
     ang = np.deg2rad(ang_deg)
@@ -107,7 +95,7 @@ def conic(r_outer_root:float, r_outer_end:float, r_inner_root:float, r_inner_end
     if any((r < 0 for r in (r_outer_root, r_inner_root, r_outer_end, r_inner_end))):
         raise ValueError("Mesh dimensions cannot be negative")
 
-    if density <= 0 or length <= 0 or not 0 < ang <= 2*pi:
+    if length <= 0 or not 0 < ang <= 2*pi:
         raise ValueError
 
     closed = ang == 2*pi
@@ -215,6 +203,33 @@ def conic(r_outer_root:float, r_outer_end:float, r_inner_root:float, r_inner_end
     return Mesh(pts=pts, tris=tris)
 
 
+def rectangular_prism(x:float, y:float, z:float) -> Mesh:
+    """Creates a rectangular prism, with specified widths.
+    
+    The root frame sits at the centre of the +x face."""
+
+    pts = np.array([[0.0, y / 2, z / 2],
+                    [0.0, -y / 2, z / 2],
+                    [0.0, -y / 2, -z / 2],
+                    [0.0, y / 2, -z / 2],
+                    [-x, y / 2, z / 2],
+                    [-x, -y / 2, z / 2],
+                    [-x, -y / 2, -z / 2],
+                    [-x, y / 2, -z / 2]])
+
+    tris = []
+    tris.append([0, 1, 2])
+    tris.append([2, 3, 0])
+    tris.append([6, 5, 4])
+    tris.append([4, 7, 6])
+
+    for i in range(4):
+        tris.append([i, i + 4, ((i + 1) % 4) + 4])
+        tris.append([((i + 1) % 4) + 4, (i + 1) % 4, i])
+
+    return Mesh(pts=pts, tris=tris)
+
+
 def inspect_mesh(mesh:Mesh, plot_normals:bool=False) -> None:
     """Plots a mesh and shows key information."""
 
@@ -267,6 +282,9 @@ def inspect_mesh(mesh:Mesh, plot_normals:bool=False) -> None:
             n_arrow = pv.Arrow(start=mesh.centroids[i], direction=n, scale=0.1)
             pl.add_mesh(n_arrow, color='red')
 
+    # TODO: use pyvista.PolyDataFilters.plot_normals()
+    # https://docs.pyvista.org/api/core/_autosummary/pyvista.polydatafilters.plot_normals
+    
     mesh_pd = pv.PolyData(mesh.pts, mesh.faces)
     pl.add_mesh(mesh_pd, show_edges=True, opacity=0.2)
     pl.add_axes(interactive=True)

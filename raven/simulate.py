@@ -2,8 +2,13 @@
 
 import numpy as np
 
-from .motion import rk45
-from .rocket import Rocket
+from .bodies import Rocket
+from .solvers import rk45
+from .vectors import ntransform
+from .state_vector import State
+
+# FIXME: track position of bodies' com, rotate about this point, not root in plotters, etc.
+
 
 def progress_bar(size:int, progress:float) -> str:
     """Draws a progress bar showing percentage complete with a filling bar."""
@@ -14,33 +19,27 @@ def progress_bar(size:int, progress:float) -> str:
 def simulate(runtime:dict, bodies:dict) -> dict | None:
     """Simulate trajectory around a planet using RK4 solver."""
 
-    state_offset = 14
-    perturbs_offset = 10
-
-    # initialise system state array
-    system_state = np.zeros((len(bodies)*state_offset), float)
-    perturbs = np.zeros((len(bodies)*perturbs_offset), float)
+    state_len = State.length
+    system_state = np.zeros((len(bodies), state_len))
     properties = []
     for n,b in enumerate(bodies.values()):
-
-        if isinstance(b, Rocket):
-            state, pert, prop = b.get_state(), b.get_perts(), {}
-        else:
-            state, pert, prop = b.get('state'), b.get('perturbations'), b.get('properties')
-
-        system_state[n*state_offset:(n + 1)*state_offset] = state
-        perturbs[n*perturbs_offset:(n + 1)*perturbs_offset] = pert
-        properties.append(prop)
+        system_state[n] = b.state
+        properties.append(b.get_properties())
 
     h = runtime['dt']
     h_max = np.inf if not runtime.get('hmax') else runtime['hmax']
-    t = [0.0,] # XXX: could preallocate memory with ndarray then cut down array at the end?
+    t = [0.0,]
+
+    system_state[:, State.X] = ntransform(system_state[:, State.COM],
+                                          system_state[:, State.Q],
+                                          system_state[:, State.X])
 
     while t[-1] < runtime['tf']:
-        print(progress_bar(20, t[-1] / runtime['tf']) + f" (h = {h:0.1f} s)     ", end='\r', flush=True)
+        print(progress_bar(20, t[-1] / runtime['tf']) + f" (h = {h:0.1f} s)\t",end='\r', flush=True)
+
+        
 
         system_state, h, h_new = rk45(system_state,
-                                      perturbs,
                                       properties,
                                       h,
                                       runtime['atol'],
@@ -54,30 +53,16 @@ def simulate(runtime:dict, bodies:dict) -> dict | None:
             print("state contains NaN")
             return None
 
-        # XXX: might be worth converting Rocket to dict, making functions for manipulating?
         for n, b in enumerate(bodies.values()):
-            body_state = system_state[n*state_offset:(n + 1)*state_offset]
+            b.update_state(system_state[n])
 
             if isinstance(b, Rocket):
-                b.update_state(body_state)
-                b.update_modules()
-                b.update_perts()
+                b.update()
+                system_state[n] = b.get_state() # with updated modules
 
-            else:
-                b['state'] = np.vstack((b['state'], body_state))
 
     print("")
+    for b in bodies.values():
+        b.split_state()
 
-    for body in bodies.values():
-        body['x'] = body['state'][:, :3]
-        body['v'] = body['state'][:, 3:6]
-        body['q'] = body['state'][:, 6:10]
-        body['omega'] = body['state'][:, 10:13]
-        body['m'] = body['state'][:, 13]
-
-        body.pop("state")
-        if body['properties'].get('atmosphere'):
-            body['properties'].pop("atmosphere")
-
-    runtime.update({'t':t})
-    return {'runtime':runtime, 'bodies':bodies}
+    return {'runtime':runtime | {'t':t}, 'bodies':bodies}
