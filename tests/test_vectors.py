@@ -4,9 +4,9 @@ from math import pi
 import unittest
 import numpy as np
 
-import sys
-import os
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
+# import sys
+# import os
+# sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
 from raven.vectors import cartesian2coords, coords2cartesian, transform, ntransform, hamilton, nhamilton
 
@@ -169,7 +169,3 @@ class TestNHamilton(unittest.TestCase):
         q = np.array([[0.923879532511286756, 0, 0.382683432365089772, 0],[0.923879532511286756, 0, 0.382683432365089772, 0]])
         expected = ([[0.923879532511286756, 0, 0.382683432365089772, 0],[0.707106781186547524, 0.0, 0.707106781186547524, 0.0]])
         np.testing.assert_allclose(nhamilton(p, q), expected, atol=1e-12)
-
-
-if __name__ == '__main__':
-    unittest.main()

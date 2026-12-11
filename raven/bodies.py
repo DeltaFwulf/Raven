@@ -62,13 +62,13 @@ class RigidBody:
             mass, com, moi = mesh.get_mass_properties_with_density(m['density'])[1:]
             self.state[State.COM] = (self.state[State.COM]*self.state[State.M] + com*mass) / (self.state[State.M] + mass)
             self.state[State.M] += mass
-            moi_root += map_inertia_tensor(moi, mass, com, np.zeros(3), q)
+            moi_root += map_inertia_tensor(moi, mass, com, np.zeros(3))
             self.meshes.append(mesh)
 
-        self.state[State.I] = map_inertia_tensor(moi_root,
-                                                 self.state[State.M],
-                                                 self.state[State.COM],
-                                                 self.state[State.COM],
+        self.state[State.I] = map_inertia_tensor(moi=moi_root,
+                                                 m=self.state[State.M],
+                                                 com=self.state[State.COM],
+                                                 origin=self.state[State.COM],
                                                  ref=np.zeros(3)).reshape(9)
         self.meshes = tuple(self.meshes)
         self.colour = 'grey' if kwargs.get('colour') is None else kwargs['colour']
