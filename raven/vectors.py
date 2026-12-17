@@ -74,18 +74,30 @@ def hamilton(qa:np.ndarray, qb:np.ndarray) -> np.ndarray:
     return np.r_[qa[0]*qb[0] - np.dot(qa[1:],qb[1:]), qa[0]*qb[1:] + qa[1:]*qb[0] + cross(qa[1:], qb[1:])]
 
 
-def nhamilton(qa:np.ndarray, qb:np.ndarray, invert:bool=False) -> np.ndarray:
-    """Chains two sets of quaternions together, qb qa, to obtain a combined rotation.
+def nhamilton(qa:np.ndarray, qb:np.ndarray) -> np.ndarray:
+    """Chains two sets of quaternions together, qb qa, to obtain a combined rotation."""
+
+    q_out = np.zeros((qa.shape[0], 4))
+    q_out[:, 0] = qa[:, 0]*qb[:, 0] - np.sum(qa[:, 1:]*qb[:, 1:], axis=1)
+    q_out[:, 1:] = (qa[:, 0]*qb[:, 1:].T + qb[:, 0]*qa[:, 1:].T).T + np.cross(qa[:, 1:], qb[:, 1:], axis=1)
+    return q_out
+
+
+def transform(vec:np.ndarray, q:np.ndarray=np.array([1, 0, 0, 0]), origin:np.ndarray=np.zeros(3), invert:bool=False) -> np.ndarray:
+    """Rotates vec about (0,0,0) with attitude quaternion q, then translates by 'origin'.
     
-    If invert is True, applied qb's inverse to qa."""
+    If invert is True, the transformation is inverted."""
 
-    k_inv = -1 if invert else 1
+    if invert:
+        vec = vec - origin
+        t = cross(-2*q[1:], vec)
+        return vec + q[0]*t + cross(-q[1:], t)
 
-    ndot = np.sum(qa[:, 1:]*k_inv*qb[:, 1:], axis=1)
-    return np.r_[qa[:, 0]*qb[:, 0] - ndot, qa[:, 0]*k_inv*qb[:, 1:] + qa[:, 1:]*qb[:, 0] + np.cross(qa[:, 1:], k_inv*qb[:, 1:], axis=1)]
+    t = cross(2*q[1:], vec)
+    return vec + q[0]*t + cross(q[1:], t) + origin
 
 
-def ntransform(vecs:np.ndarray, q:np.ndarray, origin:np.ndarray, invert:bool=False) -> np.ndarray:
+def ntransform(vecs:np.ndarray, q:np.ndarray=np.array([[1, 0, 0, 0]]), origin:np.ndarray=np.zeros((1, 3)), invert:bool=False) -> np.ndarray:
     """Applies frame transformation, row-wise to a set of vectors.
 
     Given a vector in some reference frame, and that frame's rotation and origin within
@@ -97,7 +109,11 @@ def ntransform(vecs:np.ndarray, q:np.ndarray, origin:np.ndarray, invert:bool=Fal
 
     if np.ndim(vecs) == 1:
         vecs = vecs.reshape(-1, 3)
+
+    if np.ndim(q) == 1:
         q = q.reshape(-1, 4)
+
+    if np.ndim(origin) == 1:
         origin = origin.reshape(-1, 3)
 
     if invert:
@@ -157,3 +173,12 @@ def relative_quaternion(a:np.ndarray, b:np.ndarray) -> np.ndarray:
     axis = cross(a, b)
 
     return np.r_[np.cos(ang / 2), np.sin(ang / 2)*axis]
+
+
+def quaternion2axis_angle(q:np.ndarray) -> tuple[np.ndarray, float]:
+    """Given an attitude quaternion, returns the equivalent rotation axis and angle."""
+
+    ang = 2*np.acos(q[0])
+    axis = np.array(q[1:]) if norm(q[1:]) > 0.0 else np.array([1, 0, 0])
+
+    return axis / np.linalg.norm(axis), ang
