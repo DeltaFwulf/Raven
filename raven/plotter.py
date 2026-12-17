@@ -138,7 +138,7 @@ class TrajectoryPlotter:
 
     # FIXME: allow inertial frame with non planet rigid body
     # TODO: allow selection of root body from drop down menu
-    # TODO: scale body from centre of mass
+
 
     def __init__(self, results:dict):
         self.params = {'progress':1.0, 'thickness':2e4, 'scale_factor':1.0} # plot parameters
@@ -168,19 +168,6 @@ class TrajectoryPlotter:
 
     def __call__(self, param, value, plotter:pv.Plotter):
         self.params[param] = value
-
-        # rescale appropriate meshes if desired
-
-        # TODO: scale mesh about current CoM
-        # FIXME: draw trajectory from CoM
-        if param == 'scale_factor':
-            tform = pv.Transform().scale(value, point=b.state.x[self.n])
-            for k, b in self.bodies.items():
-                if isinstance(b, Planet):
-                    continue
-
-                self.meshes.update({k:b.get_mesh().transform(tform, inplace=True)})
-
         self.update(plotter)
 
 
@@ -193,7 +180,7 @@ class TrajectoryPlotter:
 
         if with_root:
             qr = self.root_body.state.q[:n, :] if fixed else np.tile(self.root_body.q_pci, (n, 1))
-            xr = self.root_body.state.x[:n, :]
+            xr = self.root_body.state.x_root[:n, :]
             vr = self.root_body.state.v[:n, :]
         else:
             qr = np.tile(np.array([1., 0., 0., 0.]), (n, 1))
@@ -202,22 +189,27 @@ class TrajectoryPlotter:
 
         for k, b in self.bodies.items():
             # Draw trajectories of all non-root bodies up to current step
-            pts = ntransform(b.state.x[:n, :], qr, xr, invert=True)
-            v = ntransform(b.state.v[:n, :], qr, vr, invert=True)
+            x_root = ntransform(b.state.x_root[:n], qr, xr, invert=True)
+            com = ntransform(b.state.x[:n], qr, xr, invert=True)
+            v = ntransform(b.state.v[:n], qr, vr, invert=True)
             if fixed:
-                v -= np.cross(self.root_body.state.omega[:n, :], pts)
+                v -= np.cross(self.root_body.state.omega[:n, :], com)
 
             axis, ang = quaternion2axis_angle(hamilton(qr[-1], b.state.q[n-1]))
-            tform = pv.Transform().rotate_vector(axis, np.rad2deg(ang)).translate(pts[-1])
+            tform = pv.Transform().rotate_vector(axis, np.rad2deg(ang)).translate(x_root[-1])
+
+            if not isinstance(b, Planet):
+                tform.scale(self.params['scale_factor'], point=com[-1])
+
             pd = self.meshes[k].transform(tform, inplace=False)
             pl.add_mesh(pd, color=b.colour, name=k + "_shape")
             if b is self.root_body:
                 continue
 
-            line = pv.MultipleLines(points=pts)
-            line['|v|'] = np.linalg.norm(v, axis=1)
+            line = pv.MultipleLines(points=com)
+            line['v'] = np.linalg.norm(v, axis=1)
             pl.add_mesh(line.tube(radius=self.params['thickness']),
-                        scalars='|v|',
+                        scalars='v',
                         cmap='viridis',
                         name=k + "_line",
                         scalar_bar_args=self.sargs)
